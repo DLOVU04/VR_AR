@@ -1,0 +1,4 @@
+Готово. Объектов в сцене: 27
+Материалов: 6
+Движок рендера: BLENDER_EEVEE
+Рендер сохранён: /Users/stanislavpetin/Documents/deepseek-harness/default-workspace/vr_ar/practical1/render.png

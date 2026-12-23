@@ -1,0 +1,196 @@
+ТЕХНОЛОГИИ ВИРТУАЛЬНОЙ РЕАЛЬНОСТИ · BLENDER (PYTHON API)
+Моделирование персонажа в Blender на Python
+Лабораторная работа по процедурному 3D-моделированию: научиться строить сложные фигуры и персонажей в Blender средствами Python (bpy) — из примитивов, с материалами, модификаторами, освещением и рендером. В конце вы соберёте собственного персонажа.
+
+  1. Задание
+Цель
+Написать Python-скрипт для Blender, который процедурно строит вашего собственного персонажа (зайчик, кот, мишка, снеговик, робот, гриб — на выбор) из примитивов, назначает материалы, настраивает свет и камеру и выполняет рендер.
+Требования
+Персонаж собран из НЕ МЕНЕЕ 8 объектов-примитивов (сферы, кубы, цилиндры, конусы, торы).
+Использованы не менее 3 разных материалов (разные цвета/свойства).
+Применены преобразования объектов: масштаб (scale), поворот (rotation_euler), позиция (location).
+Включено сглаживание (shade_smooth) и хотя бы один модификатор (Bevel или Subdivision Surface) — по желанию для «изысканности».
+Настроены свет, камера и выполнен рендер в файл-картинку.
+Код структурирован: вынесены функции-помощники (как в основе), а не «простыня» из операторов.
+  2. Инструментарий Blender Python (bpy)
+Основные приёмы, которые вам понадобятся:
+Примитивы: bpy.ops.mesh.primitive_uv_sphere_add / cube_add / cylinder_add / cone_add / torus_add.
+Текущий объект: obj = bpy.context.active_object; задание имени, позиции, масштаба, поворота.
+Материал (PBR): bpy.data.materials.new, use_nodes, узел «Principled BSDF», входы Base Color / Metallic / Roughness / Emission.
+Сглаживание: bpy.ops.object.shade_smooth(). Модификаторы: obj.modifiers.new(name, 'BEVEL' / 'SUBSURF').
+Сцена: источники света (light_add), камера (camera_add + scene.camera), рендер (bpy.ops.render.render).
+  3. Пример 1 — Зайчик
+Органический персонаж из сфер: тело и голова, уши (мех + розовая вкладка), глаза, нос, щёки, лапы, ступни и хвост. Разные масштабы сфер и материалы создают милый образ.
+
+Результат рендера скрипта bunny.py
+  4. Пример 2 — Робот
+Механический персонаж: корпус и голова из кубов со скруглением (модификаторы Bevel + Subdivision), руки и ноги из цилиндров, светящиеся глаза и грудное кольцо (emission), металлический материал.
+
+Результат рендера скрипта robot.py (полный код — в файле)
+Что нового по сравнению с зайчиком
+# Новые приёмы в robot.py (по сравнению с зайчиком):
+#  • Модификаторы Bevel + Subdivision Surface — скругляют кубы (гладкий корпус)
+#  • Металлический материал: metallic=1.0, низкий roughness
+#  • Свечение (emission): глаза и грудное кольцо светятся — параметр emission=(r,g,b)
+#  • Разные примитивы: куб (корпус), цилиндр (руки/ноги), конус, тор (кольцо)
+  5. Основа для задания — character_task.py
+Это стартовый файл, который вы дорабатываете. Инструментарий (функции материалов, примитивов, сцены, рендера) уже готов — трогать его не нужно. В разделе «СОБЕРИТЕ СВОЕГО ПЕРСОНАЖА (# TODO)» сейчас собран простой снеговик для примера. Замените его на своего персонажа.
+
+Стартовый пример из основы — снеговик (замените на своего персонажа)
+Листинг основы
+# -*- coding: utf-8 -*-
+"""
+ЗАДАНИЕ (основа для студента).
+ 
+Соберите СВОЕГО персонажа из примитивов Blender средствами Python (bpy):
+зайчика, кота, мишку, снеговика, робота, гриб — на ваш выбор.
+ 
+Ниже уже готов «инструментарий» — функции для материалов, примитивов, света,
+камеры и рендера. Вам нужно в разделе «СОБЕРИТЕ СВОЕГО ПЕРСОНАЖА» (# TODO)
+скомпоновать фигуру из этих функций. Сейчас там для примера собран простой
+снеговик — замените его на своего персонажа.
+ 
+Как запустить (в Blender):
+  1) откройте Blender → вкладка Scripting → New;
+  2) вставьте этот код и нажмите Run Script (или Alt+P);
+  3) персонаж появится в 3D-вьюпорте; картинка сохранится рядом со сценой.
+"""
+import bpy
+import math
+ 
+ 
+# ====================== ИНСТРУМЕНТАРИЙ (менять не нужно) ======================
+def clear_scene():
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.object.delete(use_global=False)
+    for coll in (bpy.data.meshes, bpy.data.materials):
+        for b in list(coll):
+            coll.remove(b)
+ 
+ 
+def make_material(name, color, metallic=0.0, roughness=0.6, emission=None):
+    """Создаёт материал. color/emission — кортеж (r, g, b) в диапазоне 0..1."""
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    if emission is not None:
+        bsdf.inputs["Emission Color"].default_value = (*emission, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = 5.0
+    return mat
+ 
+ 
+def add_sphere(name, location, scale, material):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=1.0, location=location)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = scale
+    bpy.ops.object.shade_smooth()
+    obj.data.materials.append(material)
+    return obj
+ 
+ 
+def add_cube(name, location, scale, material, bevel=0.06):
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=location)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.scale = scale
+    m = obj.modifiers.new("Bevel", 'BEVEL'); m.width = bevel; m.segments = 3
+    obj.modifiers.new("Subdiv", 'SUBSURF').levels = 1
+    bpy.ops.object.shade_smooth()
+    obj.data.materials.append(material)
+    return obj
+ 
+ 
+def add_cylinder(name, location, radius, depth, material, rotation=(0, 0, 0)):
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=radius, depth=depth, location=location)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.rotation_euler = rotation
+    bpy.ops.object.shade_smooth()
+    obj.data.materials.append(material)
+    return obj
+ 
+ 
+def add_cone(name, location, radius, depth, material, rotation=(0, 0, 0)):
+    bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=radius, depth=depth, location=location)
+    obj = bpy.context.active_object
+    obj.name = name
+    obj.rotation_euler = rotation
+    bpy.ops.object.shade_smooth()
+    obj.data.materials.append(material)
+    return obj
+ 
+ 
+def setup_scene(bg_color=(0.75, 0.85, 0.95), cam_location=(0, -7.5, 2.3), cam_pitch_deg=83):
+    """Пол, два источника света, камера, фон, настройки рендера."""
+    bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, -0.02))
+    bpy.context.active_object.data.materials.append(make_material("Ground", (0.8, 0.84, 0.8), roughness=0.9))
+    bpy.ops.object.light_add(type='AREA', location=(4, -4, 6))
+    bpy.context.active_object.data.energy = 900; bpy.context.active_object.data.size = 6
+    bpy.ops.object.light_add(type='AREA', location=(-5, -3, 3))
+    bpy.context.active_object.data.energy = 300; bpy.context.active_object.data.size = 8
+    bpy.ops.object.camera_add(location=cam_location)
+    cam = bpy.context.active_object
+    cam.rotation_euler = (math.radians(cam_pitch_deg), 0, 0)
+    cam.data.lens = 52
+    bpy.context.scene.camera = cam
+    world = bpy.data.worlds[0]
+    bpy.context.scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (*bg_color, 1.0)
+ 
+ 
+def render(filepath):
+    scene = bpy.context.scene
+    try:
+        scene.render.engine = 'BLENDER_EEVEE_NEXT'
+    except Exception:
+        scene.render.engine = 'BLENDER_EEVEE'
+    scene.render.resolution_x = 900
+    scene.render.resolution_y = 900
+    scene.render.filepath = filepath
+    bpy.ops.render.render(write_still=True)
+ 
+ 
+# =============================================================================
+clear_scene()
+ 
+# материалы (добавьте свои цвета)
+WHITE = make_material("White", (0.95, 0.95, 0.97), roughness=0.8)
+ORANGE = make_material("Orange", (0.95, 0.5, 0.1), roughness=0.5)
+BLACK = make_material("Black", (0.03, 0.03, 0.03), roughness=0.3)
+ 
+# ======================= СОБЕРИТЕ СВОЕГО ПЕРСОНАЖА (# TODO) ====================
+# Пример-заготовка: простой снеговик из трёх шаров.
+# ЗАМЕНИТЕ его на своего персонажа (зайчик, кот, мишка, робот, гриб...).
+ 
+add_sphere("Snow_Bottom", (0, 0, 0.9), (1.0, 1.0, 1.0), WHITE)
+add_sphere("Snow_Middle", (0, 0, 2.1), (0.72, 0.72, 0.72), WHITE)
+add_sphere("Snow_Head",   (0, 0, 3.0), (0.5, 0.5, 0.5), WHITE)
+add_cone("Nose", (0, -0.5, 3.0), 0.08, 0.4, ORANGE, rotation=(math.radians(-90), 0, 0))
+add_sphere("Eye_L", (-0.18, -0.46, 3.12), (0.06, 0.06, 0.06), BLACK)
+add_sphere("Eye_R", ( 0.18, -0.46, 3.12), (0.06, 0.06, 0.06), BLACK)
+ 
+# TODO: добавьте больше деталей — руки, пуговицы, шапку, уши и т.д.
+ 
+# =============================================================================
+setup_scene(bg_color=(0.78, 0.88, 0.96))
+render("/home/claude/blender/my_character.png")   # путь можно поменять
+print("Готово. Объектов в сцене:", len(bpy.data.objects))
+ 
+  6. Как запустить
+Откройте Blender. Переключитесь на вкладку Scripting (сверху).
+Нажмите New, вставьте код из character_task.py.
+Нажмите Run Script (кнопка ▶) или Alt+P — персонаж появится в 3D-вьюпорте.
+Картинка-рендер сохранится по пути из функции render(...) — путь можно поменять на свой.
+Можно не настраивать рендер и просто рассматривать персонажа во вьюпорте (клавиша цифровой 0 — вид из камеры). Для рендера без окна Blender: blender --background --python character_task.py
+  7. Критерии оценивания и идеи
+Персонаж узнаваем, собран из ≥ 8 примитивов, использованы ≥ 3 материала.
+Применены масштаб, поворот и позиционирование объектов; есть сглаживание.
+Код структурирован функциями-помощниками; скрипт запускается без ошибок.
+Дополнительно (бонус): модификаторы, свечение (emission), поза/наклон деталей, аксессуары (шапка, морковка, бантик).
+Идеи персонажей
+Зайчик · кот · мишка · снеговик · робот · пингвин · гриб-боровик · пчёлка · призрак · инопланетянин. Берите за основу приёмы из примеров: органику — сферами разного масштаба, технику — кубами и цилиндрами с модификаторами.
